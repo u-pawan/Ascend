@@ -1,6 +1,6 @@
 // Native bridge for Ascend. Every function is safe to call in a plain browser
 // (vite dev): it quietly falls back or does nothing.
-import { Capacitor, SystemBars, SystemBarsStyle } from '@capacitor/core';
+import { Capacitor, SystemBars, SystemBarsStyle, registerPlugin } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { Haptics, ImpactStyle } from '@capacitor/haptics';
 import { App } from '@capacitor/app';
@@ -8,6 +8,7 @@ import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
 import { KeepAwake } from '@capacitor-community/keep-awake';
 
 export const isNative = Capacitor.isNativePlatform();
+const Widget = registerPlugin('AscendWidget');
 const warn = (...a) => console.warn('[ascend]', ...a);
 
 /* ---------- system bars ---------- */
@@ -274,4 +275,17 @@ export async function deleteAllPhotos() {
   mem.clear();
   if (!isNative) return;
   try { await Filesystem.rmdir({ path: 'photos', directory: Directory.Data, recursive: true }); } catch (e) { /* none */ }
+}
+
+/* ---------- home-screen widget ---------- */
+// The widget is drawn natively from this summary (AscendWidgetProvider.java).
+export async function widgetUpdate(summary) {
+  if (!isNative) return;
+  try { await Widget.update({ json: JSON.stringify(summary) }); } catch (e) { warn('widget', e); }
+}
+// ascend://<tab> links: from the widget, at cold start or while running.
+export function onOpenUrl(fn) {
+  if (!isNative) return;
+  App.addListener('appUrlOpen', (e) => fn(e.url));
+  App.getLaunchUrl().then((r) => { if (r && r.url) fn(r.url); }).catch(warn);
 }

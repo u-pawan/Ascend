@@ -35,6 +35,8 @@ Android first. Works fully offline. Your data never leaves your phone.
 | **Overload.** Top of the range twice in a row unlocks a harder level. | **Logging sets.** Reps, effort, and an automatic rest timer. | **Progress log.** Real metrics against your next Rank Trial, sessions per week. |
 | <img src="docs/screenshots/07-habits-charts.png" width="240" alt="Protein per day against 105 g and sleep per night against 7.5 hours"> | <img src="docs/screenshots/08-rank-trials.png" width="240" alt="Hunter Rank D with the C-Rank Trial requirements and progress bars"> | <img src="docs/screenshots/09-skill-trees.png" width="240" alt="Pull skill tree from dead hang to ten pull-ups"> |
 | **Habits.** Protein and sleep against their targets. | **Rank Trials.** Rank is earned by passing a real test, not by grinding XP. | **Skill trees.** Pull, Push, Legs and Core progressions to master. |
+| <img src="docs/screenshots/11-workout-mode.png" width="240" alt="Workout mode on exercise 2 of 6, standard push-ups, with progress dots and an elapsed timer"> | <img src="docs/screenshots/10-widget.png" width="300" alt="Home-screen widget: Daily Quest, Upper Body A, 1 of 6 done, penalty in 9 h 25 m, level 16 D-Rank, streak 5"> | |
+| **Workout mode.** One button walks you through every exercise and set. | **Home-screen widget.** Today's quest, progress and penalty countdown without opening the app. | |
 
 *Screenshots use a demo profile with made-up numbers.*
 
@@ -55,11 +57,15 @@ Android first. Works fully offline. Your data never leaves your phone.
 - **Progressive overload engine.** Each exercise has a level: a variation on its ladder (incline → standard → decline → diamond → archer push-ups), extra backpack load, or a longer hold. Hit the top of the rep range with reps in reserve two sessions in a row and the System offers the next level. Fall below the range twice and it offers an easier one.
 - **Daily aim.** Every set is pre-filled with what to beat: one more rep than last time.
 - **Morning check-in.** Sleep, soreness and energy set today's HP, MP and Fatigue. High fatigue suggests the Reduced Quest.
+- **Guided workout mode.** Tap **Start workout** and the app walks you through every exercise in order: log a set, rest, and the next exercise is already on screen. The screen stays on until you finish, then you get a summary of time, sets, reps and XP.
 - **Re-Assessment every 4 weeks.** Max push-ups and pull-ups, plank, run, weight, waist, and front, side and back photos.
 - **Progress log.** Charts for every metric, sessions per week, protein and sleep, plus a before-and-after photo comparison.
 
 **The phone**
 - **Notifications** at 5:30 (quest arrives), 5:55 (warm-up, training days), 19:00 (protein check if under 105 g), 21:00 (penalty warning if the quest is unfinished) and 21:45 (lights out). Each type has its own sound.
+- **Home-screen widget** with today's quest, progress, level, rank, streak and the time left before the penalty. It rolls over to the next day's quest at midnight. Tap it to open Quests.
+- **Hero animations** for level-ups, rank-ups, quest clears and loot boxes: particle bursts, shockwaves and a screen quake, timed to the sound. They switch off if your phone is set to reduce motion.
+- **Sound** is synthesised in the app and level-matched, so taps stay subtle and rewards land big. Volume is in Settings.
 - **Haptics** for logged sets, cleared quests and level-ups. The **screen stays on** while you work out.
 - **Offline.** Everything is bundled in the app; no account, no server.
 
@@ -93,6 +99,7 @@ There is no Play Store listing yet. You build the APK once (see [Build from sour
 1. Accept the System's offer, enter your name, and record your starting numbers (push-ups, plank, run time, weight and so on). This is your baseline.
 2. Allow **notifications** when asked, so the 5:30 quest reaches you.
 3. Allow **Alarms & reminders** when asked. Without it, Android can deliver reminders up to an hour late. You can turn it on later in *Settings (top-right icon) → Turn on on-time alerts*.
+4. Add the widget: long-press an empty spot on your home screen, tap **Widgets**, search for **Ascend**, then add **Daily Quest**.
 
 ---
 
@@ -100,9 +107,10 @@ There is no Play Store listing yet. You build the APK once (see [Build from sour
 
 **Every morning**
 1. **Morning check-in** on the Status tab: hours slept, soreness, energy. This sets HP, MP and Fatigue.
-2. Open **Quests**. Do the warm-up, then tap each exercise.
+2. Open **Quests** and tap **Start workout**. (You can also tap exercises one at a time.)
 3. For each set, adjust the reps with **−** and **+**, pick the effort (**Easy**, **Solid**, **Hard**, **Failure**) and tap **Log set**. The rest timer starts on its own. Aim for **Solid**: about two reps left in the tank.
-4. When every exercise is done, the quest clears: XP, gold and stat points.
+4. After an exercise's last set, the next exercise opens while the rest timer runs. Use **Skip exercise** to come back to one later, or **End workout** to stop.
+5. When every exercise is done, the quest clears: XP, gold and stat points.
 
 **During the day**
 - Log **protein, water, walking and sleep** under Daily Habits. The protein target is 105–125 g.
@@ -188,10 +196,12 @@ More detail on the Android project (notification channels, exact alarms, how the
 ├── ascend-app/           The Android app (Capacitor 9 + Vite, plain JavaScript)
 │   ├── src/app.js        Game logic and screens
 │   ├── src/charts.js     Progress log charts (SVG)
+│   ├── src/fxcanvas.js   Particle layer for level-up, rank-up and quest-clear moments
 │   ├── src/native.js     Phone features: storage, notifications, camera, haptics
 │   ├── src/styles.css    The System's look
 │   ├── tools/            Scripts that generate the sounds and icons
-│   └── android/          The native Android project
+│   └── android/          The native Android project, including the home-screen widget
+│                         (AscendWidgetProvider.java, WidgetPlugin.java)
 └── docs/screenshots/     The images in this README
 ```
 
@@ -204,4 +214,5 @@ More detail on the Android project (notification channels, exact alarms, how the
 | 0 | Done | Design doc and web prototype |
 | 1 | Done (v0.1) | Android MVP: quests, logging, XP, penalties, notifications, offline storage |
 | 2 | Done (v0.2) | Overload engine, Progress log charts, Re-Assessment photos, Rank Trial history |
-| 3 | Next | See section 6.4 of [GAME_DESIGN.md](GAME_DESIGN.md) |
+| 3 | Done (v0.3) | Home-screen widget, guided workout mode, level-matched sound set with volume control, particle hero animations |
+| 4 | Next | Health Connect sleep and steps, Wear OS tile, encrypted cloud backup |

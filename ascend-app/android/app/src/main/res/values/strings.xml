@@ -4,4 +4,13 @@
     <string name="title_activity_main">Ascend</string>
     <string name="package_name">dev.ascend.leveling</string>
     <string name="custom_url_scheme">dev.ascend.leveling</string>
+    <string name="widget_name">Daily Quest</string>
+    <string name="widget_label">DAILY QUEST</string>
+    <string name="widget_desc">Today\'s quest, your progress, level and streak.</string>
+    <!-- Shown only in the widget picker preview; the widget fills in real values. -->
+    <string name="widget_sample_level">LV 12 · D-RANK</string>
+    <string name="widget_sample_quest">Upper Body A</string>
+    <string name="widget_sample_sub">Chest · back · shoulders</string>
+    <string name="widget_sample_status">2 / 6 done · penalty in 9 h 30 m</string>
+    <string name="widget_sample_streak">STREAK 7</string>
 </resources>

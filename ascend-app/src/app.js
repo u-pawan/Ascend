@@ -1,5 +1,6 @@
 import * as N from './native.js';
 import * as C from './charts.js';
+import { heroFx } from './fxcanvas.js';
 /* ---------- helpers ---------- */
 const $=(s,r=document)=>r.querySelector(s);
 const $$=(s,r=document)=>[...r.querySelectorAll(s)];
@@ -156,30 +157,49 @@ const tgt=e=>`${e.sets>1||e.unit!=='min'?e.sets+' × ':''}${e.lo===e.hi?e.lo:e.l
 const dayNo=()=>Math.round((parse(todayK())-parse(S.started))/864e5)+1;
 
 /* ---------- sound (all synthesized, original) ---------- */
-const A={c:null,m:null,e:null,
- init(){if(!this.c){try{const C=window.AudioContext||window.webkitAudioContext;this.c=new C();const comp=this.c.createDynamicsCompressor();this.m=this.c.createGain();this.m.gain.value=.75;this.m.connect(comp);comp.connect(this.c.destination);
-  const dl=this.c.createDelay(1);dl.delayTime.value=.17;const fb=this.c.createGain();fb.gain.value=.3;const wet=this.c.createGain();wet.gain.value=.35;dl.connect(fb);fb.connect(dl);dl.connect(wet);wet.connect(this.m);this.e=dl}catch(err){this.c=null}}
+// Sound engine. Every sound is synthesised; nothing is sampled. Chain:
+// voices -> master (volume) -> glue compressor -> limiter -> out, with an echo and a
+// generated-reverb send for the "System" space. render() runs a sound in an
+// OfflineAudioContext so levels can be measured (open the app with ?sfxlab).
+const A={c:null,m:null,e:null,g:1,
+ graph(c){const glue=c.createDynamicsCompressor();glue.threshold.value=-20;glue.knee.value=8;glue.ratio.value=3;glue.attack.value=.01;glue.release.value=.2;
+  const lim=c.createDynamicsCompressor();lim.threshold.value=-4;lim.knee.value=0;lim.ratio.value=20;lim.attack.value=.001;lim.release.value=.1;
+  const m=c.createGain();m.gain.value=this.vol();m.connect(glue);glue.connect(lim);lim.connect(c.destination);
+  const dl=c.createDelay(1);dl.delayTime.value=.17;const fb=c.createGain();fb.gain.value=.28;const dw=c.createGain();dw.gain.value=.26;dl.connect(fb);fb.connect(dl);dl.connect(dw);dw.connect(m);
+  const len=Math.floor(c.sampleRate*1.8),ir=c.createBuffer(2,len,c.sampleRate);for(let ch=0;ch<2;ch++){const d=ir.getChannelData(ch);let lp=0;for(let i=0;i<len;i++){lp+=.35*((Math.random()*2-1)-lp);d[i]=lp*Math.pow(1-i/len,2.6)}}
+  const cv=c.createConvolver();cv.buffer=ir;const rw=c.createGain();rw.gain.value=.5;cv.connect(rw);rw.connect(m);
+  const e=c.createGain();e.connect(dl);e.connect(cv);return{m,e}},
+ vol(){const v=S&&S.settings&&S.settings.vol;return((v==null?80:v)/100)*.9},
+ setVol(){if(this.m)this.m.gain.setTargetAtTime(this.vol(),this.c.currentTime,.02)},
+ init(){if(!this.c){try{const C=window.AudioContext||window.webkitAudioContext;this.c=new C();Object.assign(this,this.graph(this.c))}catch(err){this.c=null}}
   if(this.c&&this.c.state==='suspended')this.c.resume().catch(()=>{})},
  ok(){return S&&S.settings.sound&&this.c&&this.c.state==='running'},
- t(f,at,dur,o={}){const c=this.c,t0=c.currentTime+at,os=c.createOscillator(),g=c.createGain();os.type=o.type||'sine';os.frequency.setValueAtTime(f,t0);if(o.to)os.frequency.exponentialRampToValueAtTime(o.to,t0+dur);g.gain.setValueAtTime(.0001,t0);g.gain.exponentialRampToValueAtTime(o.v??.2,t0+(o.a||.006));g.gain.exponentialRampToValueAtTime(.0001,t0+dur);let n=os;if(o.lp){const fl=c.createBiquadFilter();fl.type='lowpass';fl.frequency.setValueAtTime(o.lp,t0);if(o.lpTo)fl.frequency.exponentialRampToValueAtTime(o.lpTo,t0+dur);os.connect(fl);n=fl}n.connect(g);g.connect(this.m);if(o.echo)g.connect(this.e);os.start(t0);os.stop(t0+dur+.05)},
- n(at,dur,o={}){const c=this.c,t0=c.currentTime+at,len=Math.ceil(c.sampleRate*dur),b=c.createBuffer(1,len,c.sampleRate),ch=b.getChannelData(0);for(let i=0;i<len;i++)ch[i]=Math.random()*2-1;const s=c.createBufferSource();s.buffer=b;const f=c.createBiquadFilter();f.type=o.type||'bandpass';f.Q.value=o.q||1.2;f.frequency.setValueAtTime(o.f||800,t0);if(o.to)f.frequency.exponentialRampToValueAtTime(o.to,t0+dur);const g=c.createGain();g.gain.setValueAtTime(.0001,t0);g.gain.exponentialRampToValueAtTime(o.v??.1,t0+(o.a||dur*.3));g.gain.exponentialRampToValueAtTime(.0001,t0+dur);s.connect(f);f.connect(g);g.connect(this.m);s.start(t0);s.stop(t0+dur+.02)}};
-const sfx={};
-const def=(k,fn)=>{sfx[k]=()=>{if(!A.ok())return;try{fn()}catch(e){}}};
+ async render(k,sec=4){const sv=[this.c,this.m,this.e],c=new OfflineAudioContext(2,Math.ceil(44100*sec),44100);this.c=c;Object.assign(this,this.graph(c));this.g=TRIM[k]||1;try{RAW[k]()}finally{[this.c,this.m,this.e]=sv;this.g=1}return c.startRendering()},
+ t(f,at,dur,o={}){const c=this.c,t0=c.currentTime+at,os=c.createOscillator(),g=c.createGain();os.type=o.type||'sine';os.frequency.setValueAtTime(f,t0);if(o.to)os.frequency.exponentialRampToValueAtTime(o.to,t0+dur);g.gain.setValueAtTime(.0001,t0);g.gain.exponentialRampToValueAtTime((o.v??.2)*this.g,t0+(o.a||.006));g.gain.exponentialRampToValueAtTime(.0001,t0+dur);let n=os;if(o.lp){const fl=c.createBiquadFilter();fl.type='lowpass';fl.frequency.setValueAtTime(o.lp,t0);if(o.lpTo)fl.frequency.exponentialRampToValueAtTime(o.lpTo,t0+dur);os.connect(fl);n=fl}n.connect(g);g.connect(this.m);if(o.echo)g.connect(this.e);os.start(t0);os.stop(t0+dur+.05)},
+ n(at,dur,o={}){const c=this.c,t0=c.currentTime+at,len=Math.ceil(c.sampleRate*dur),b=c.createBuffer(1,len,c.sampleRate),ch=b.getChannelData(0);for(let i=0;i<len;i++)ch[i]=Math.random()*2-1;const s=c.createBufferSource();s.buffer=b;const f=c.createBiquadFilter();f.type=o.type||'bandpass';f.Q.value=o.q||1.2;f.frequency.setValueAtTime(o.f||800,t0);if(o.to)f.frequency.exponentialRampToValueAtTime(o.to,t0+dur);const g=c.createGain();g.gain.setValueAtTime(.0001,t0);g.gain.exponentialRampToValueAtTime((o.v??.1)*this.g,t0+(o.a||dur*.3));g.gain.exponentialRampToValueAtTime(.0001,t0+dur);s.connect(f);f.connect(g);g.connect(this.m);s.start(t0);s.stop(t0+dur+.02)}};
+const sfx={},RAW={},TRIM={};
+// TRIM: level matching from ?sfxlab measurements (see sfxLab below).
+const def=(k,fn)=>{RAW[k]=fn;sfx[k]=()=>{if(!A.ok())return;A.g=TRIM[k]||1;try{fn()}catch(e){}A.g=1}};
 def('tap',()=>A.t(1800,0,.035,{type:'square',v:.035}));
 def('tick',()=>A.t(1250,0,.03,{type:'square',v:.03}));
 def('open',()=>{A.n(0,.28,{f:400,to:3200,v:.07,q:.8});A.t(2400,.2,.09,{type:'triangle',v:.06})});
 def('note',()=>{A.t(1318.5,0,.22,{v:.15,echo:1});A.t(1975.5,.1,.42,{v:.15,echo:1})});
+def('start',()=>{A.t(220,0,.5,{type:'sawtooth',to:440,v:.08,lp:600,lpTo:3000});[659.3,880,1318.5].forEach((f,i)=>A.t(f,.18+i*.08,.4,{type:'triangle',v:.1,echo:1}))});
+def('next',()=>{A.t(880,0,.1,{type:'triangle',v:.13});A.t(1318.5,.08,.22,{type:'triangle',v:.12,echo:1})});
 def('set',()=>{A.t(660,0,.08,{type:'triangle',v:.18});A.t(990,.065,.13,{type:'triangle',v:.18})});
 def('clear',()=>{[1046.5,1318.5,1568,2093].forEach((f,i)=>A.t(f,i*.09,.55,{type:'triangle',v:.15,echo:1}));A.n(.3,.9,{f:6000,to:9000,v:.035,type:'highpass'})});
 def('level',()=>{A.t(110,0,.7,{type:'sawtooth',to:880,v:.12,lp:400,lpTo:5000,a:.05});[440,554.4,659.3,880].forEach(f=>A.t(f,.65,1.7,{type:'triangle',v:.09,a:.02,echo:1}));A.t(58,.62,.6,{v:.5,to:38});A.n(.62,1.2,{f:5000,to:12000,v:.04,type:'highpass'})});
 def('rank',()=>{A.t(70,0,1.1,{type:'sawtooth',to:1200,v:.12,lp:300,lpTo:6000,a:.1});A.t(46,1.05,1,{v:.6,to:30});[220,329.6,440,554.4,659.3].forEach(f=>A.t(f,1.05,2.4,{type:'triangle',v:.075,a:.03,echo:1}));A.n(1.05,.5,{f:220,to:60,v:.25,type:'lowpass'})});
+def('gold',()=>{[1568,2093,2637,3136].forEach((f,i)=>A.t(f,i*.07,.9,{type:'sine',v:.09,echo:1}));A.t(784,0,.5,{type:'triangle',v:.12});A.n(.05,.8,{f:7000,to:11000,v:.03,type:'highpass'})});
 def('warn',()=>{A.t(220,0,.16,{type:'square',v:.08,lp:1200});A.t(220,.22,.16,{type:'square',v:.08,lp:1200})});
 def('timer',()=>{[0,.18,.36].forEach(a=>A.t(1568,a,.14,{v:.18,echo:1}))});
 def('box',()=>{[0,.22,.44,.66].forEach(a=>A.n(a,.06,{f:2500,v:.14,q:3,a:.005}));A.t(400,.95,.35,{to:1600,type:'triangle',v:.12});A.n(.95,.6,{f:3000,to:10000,v:.06,type:'highpass'});A.t(80,.95,.22,{v:.4,to:50})});
+Object.assign(TRIM,{tap:16.8,tick:21.6,open:1.55,note:0.54,start:1.51,next:0.99,set:1.2,clear:1.23,level:0.5,rank:0.47,gold:0.98,warn:1.2,timer:0.89,box:0.6});
+if(/sfxlab/.test(location.search))window.sfxLab=async()=>{const out={};for(const k of Object.keys(RAW)){const b=await A.render(k),d=b.getChannelData(0),w=Math.floor(b.sampleRate*.05);let pk=0,mx=0;for(let i=0;i<d.length;i++)pk=Math.max(pk,Math.abs(d[i]));for(let i=0;i+w<=d.length;i+=w>>2){let q=0;for(let j=i;j<i+w;j++)q+=d[j]*d[j];mx=Math.max(mx,Math.sqrt(q/w))}out[k]={peak:+(20*Math.log10(pk||1e-9)).toFixed(1),loud:+(20*Math.log10(mx||1e-9)).toFixed(1)}}return out};
 const buzz=p=>{if(!S||!S.settings.haptics)return;N.vibrate(p)};
 
 /* ---------- system notices, particles ---------- */
-function note(text,type='info',title){const box=$('#toasts');const el=document.createElement('div');el.className='toast '+type;el.innerHTML=`<b>${h(title||(type==='warn'?'WARNING':'SYSTEM'))}</b>${h(text)}`;box.append(el);(type==='warn'?sfx.warn:sfx.note)();buzz(type==='warn'?[60,40,60]:12);
+function note(text,type='info',title){const box=$('#toasts');const el=document.createElement('div');el.className='toast '+type;el.innerHTML=`<b>${h(title||(type==='warn'?'WARNING':'SYSTEM'))}</b>${h(text)}`;box.append(el);(type==='warn'?sfx.warn:type==='gold'?sfx.gold:sfx.note)();buzz(type==='warn'?[60,40,60]:12);
  setTimeout(()=>{el.classList.add('out');setTimeout(()=>el.remove(),260)},type==='warn'?4500:3200);while(box.children.length>3)box.firstChild.remove()}
 function particles(src){if(RM||!src||!src.animate)return;const r=src.getBoundingClientRect(),t=$('#tXp').getBoundingClientRect(),tx=Math.max(t.left+8,t.right),ty=t.top;
  for(let i=0;i<8;i++){const p=document.createElement('i');p.className='pt';const x=r.left+r.width/2+(Math.random()-.5)*r.width*.6,y=r.top+r.height/2;p.style.left=x+'px';p.style.top=y+'px';document.body.append(p);const mx=(Math.random()-.5)*140,my=-50-Math.random()*90;
@@ -244,7 +264,7 @@ const FX={
  job:d=>`<div class="flash"></div><div class="rays"></div><div class="ring"></div><div class="fxin"><span class="sys">${h(d.k)}</span><h2 class="sm">${h(d.n)}</h2><p>${h(d.d)}</p><p class="tap">Tap to continue</p></div>`,
  box:d=>`<div class="fxin ${d.rar}"><div class="burst"></div><svg class="cube" viewBox="0 0 120 120" aria-hidden="true"><path d="M16 38v44l44 22V60z" fill="#0b2546" stroke="#46d9ff" stroke-width="2"/><path d="M104 38v44l-44 22V60z" fill="#071a33" stroke="#46d9ff" stroke-width="2"/><path d="M60 60v44" stroke="#a8efff" stroke-width="2"/><g class="lid"><path d="M60 14l46 23-46 23-46-23z" fill="#123a66" stroke="#a8efff" stroke-width="2"/><path d="M37 25.5l46 23M83 25.5l-46 23" stroke="#46d9ff" stroke-opacity=".5"/></g></svg><div class="loot"><span class="sys">${d.rar.toUpperCase()}</span><h3>${h(d.t)}</h3></div><p class="tap">Tap to continue</p></div>`};
 function fxNext(){clearTimeout(fxTm);const el=$('#fx');const it=FXQ.shift();if(!it){fxOn=false;el.className='';el.innerHTML='';render();return}
- fxOn=true;fxT=Date.now();const[k,d]=it;el.innerHTML=FX[k](d);el.className='on fx-'+k;({level:sfx.level,clear:sfx.clear,rank:sfx.rank,job:sfx.rank,box:sfx.box})[k]();
+ fxOn=true;fxT=Date.now();const[k,d]=it;el.innerHTML=FX[k](d);el.className='on fx-'+k;if(!RM)heroFx(el,k,d||{});({level:sfx.level,clear:sfx.clear,rank:sfx.rank,job:sfx.rank,box:sfx.box})[k]();
  buzz({level:[120,60,40,40,40],clear:[40,60,40],rank:[200,100,200],job:[200,100,200],box:[20,200,20,200,20,200,90]}[k]);fxTm=setTimeout(fxNext,{level:3400,clear:3400,rank:4800,job:4400,box:4000}[k])}
 
 /* ---------- views ---------- */
@@ -270,7 +290,7 @@ function vQuests(){const d=day(),P=PLAN[d.q],its=items(d),x=counts(),wk=weekStat
  if(S.penalty)o+=`<section class="win red"><header class="wt"><b>PENALTY QUEST</b><span>Recovery Protocol</span></header><p class="lead">A Daily Quest was missed. Clear this light protocol to lift the −10% XP debuff. Never miss twice.</p>${[['walk','Brisk walk','10 min'],['mob','Mobility','5 min']].map(([k,n,t])=>`<button class="qi ${S.penalty[k]?'done':''}" data-a="pen" data-k="${k}"><span class="ck"></span><span><span class="nm">${n}</span><span class="tg">${t}</span></span><span class="pr">${S.penalty[k]?'Done':'Mark done'}</span></button>`).join('')}</section>`;
  if(d.emg&&!d.emg.done&&Date.now()<d.emg.until)o+=`<section class="win red"><header class="wt"><b>EMERGENCY QUEST</b><span>Bonus only · no penalty</span></header><p class="lead" style="font:700 22px/1.2 var(--f1)">${h(EMG[d.emg.i].n)}</p><div class="qf" style="margin-top:0"><div class="cd"><small>Expires in</small><b id="emgT">--:--</b></div><button class="btn red" data-a="emg">Complete · +50 XP</button></div></section>`;
  o+=`<section class="win"><header class="wt"><b>DAILY QUEST</b><span>${DOW[new Date().getDay()]} · ${nice(todayK())}</span></header>
- <div class="qh"><h2>${P.n}</h2><p>${P.sub}${d.reduced?' · <em>Reduced</em>':''}${d.recov?' · <em>Recovery</em>':''}</p></div>
+ <div class="qh"><h2>${P.n}</h2><p>${P.sub}${d.reduced?' · <em>Reduced</em>':''}${d.recov?' · <em>Recovery</em>':''}</p></div>${woBtn(d)}
  <div>${its.map(e=>{const ci=e.kind==='ci',n=ci?(d.ci?1:0):(d.sets[e.id]||[]).length,dn=isDone(d,e);return`<button class="qi ${dn?'done':''}" data-a="${ci?'ci':'ex'}" data-id="${e.id}"><span class="ck"></span><span><span class="nm">${e.n}${e.opt?' <small>· optional</small>':''}${ovTag(e)}</span><span class="tg">${ci?'Sleep · soreness · energy':tgt(e)}</span></span><span class="pr">${ci?(dn?'Done':'Open'):n+'/'+e.sets}</span></button>`}).join('')}</div>
  <div class="qf">${d.cleared?`<div class="clr">QUEST CLEARED<small>at ${new Date(d.at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}</small></div>`:`<div class="cd"><small>Penalty in</small><b id="cd">--:--:--</b></div>`}
  <div class="rwd">Rewards: ${Math.round(P.xp*(d.reduced?.8:1))} XP · ${P.g} gold · ${Object.entries(P.st).map(([k,v])=>k+' +'+v).join(' · ')} · random box</div></div>
@@ -313,30 +333,31 @@ function renderTop(){$('#tLv').textContent=S.level;$('#tRk').textContent=S.rank;
 function render(enter){if(!S)return;renderTop();const m=$('#main');m.innerHTML=V[UI.tab]();if(enter&&!RM){m.classList.remove('enter');void m.offsetWidth;m.classList.add('enter');clearTimeout(UI.et);UI.et=setTimeout(()=>m.classList.remove('enter'),900)}
  $$('#nav [data-tab]').forEach(b=>b.setAttribute('aria-current',b.dataset.tab===UI.tab?'page':'false'));tick()}
 function go(t){if(UI.tab===t)return;UI.tab=t;sfx.open();buzz(8);$('#main').scrollTop=0;render(true)}
-function tick(){if(!S)return;const t=todayK();if(UI.today&&t!==UI.today){UI.today=t;rollover();greet();render();return}
+function tick(){if(!S)return;const wt=$('#woT');if(wt&&UI.wo)wt.textContent=mmss(Date.now()-UI.wo.t0);const t=todayK();if(UI.today&&t!==UI.today){UI.today=t;rollover();greet();render();return}
  const cd=$('#cd');if(cd){const n=new Date(),s=Math.max(0,Math.floor((new Date(n.getFullYear(),n.getMonth(),n.getDate()+1)-n)/1000));cd.textContent=pad(Math.floor(s/3600))+':'+pad(Math.floor(s%3600/60))+':'+pad(s%60);cd.classList.toggle('urgent',s<3*3600)}
  const et=$('#emgT');if(et){const d=day();const s=Math.max(0,Math.floor((d.emg.until-Date.now())/1000));et.textContent=pad(Math.floor(s/3600))+':'+pad(Math.floor(s%3600/60))+':'+pad(s%60);if(!s)render()}}
 
 /* ---------- sheets & dialogs ---------- */
 function openSheet(k){UI.sheet=k;$('#sheet').classList.add('on');$('#sheet .pn').scrollTop=0;sfx.open()}
-function closeSheet(){if(UI.sheet==='assess'&&UI.ph){for(const r of Object.values(UI.ph))N.deletePhoto(r);UI.ph=null}if(!$('#rest').classList.contains('on'))N.keepAwake(false);UI.sheet=null;$('#sheet').classList.remove('on');$('#sb').innerHTML=''}
+function closeSheet(){if(UI.sheet==='assess'&&UI.ph){for(const r of Object.values(UI.ph))N.deletePhoto(r);UI.ph=null}if(!UI.wo&&!$('#rest').classList.contains('on'))N.keepAwake(false);UI.sheet=null;$('#sheet').classList.remove('on');$('#sb').innerHTML=''}
 const setSB=html=>{$('#sb').innerHTML=html};
 let dlgRes=null;
 function ask({t,b,ok='OK',no='Cancel',red=false}){const el=$('#dlg');el.innerHTML=`<section class="win ${red?'red':''}"><header class="wt"><b>${h(t)}</b></header><p class="lead">${h(b)}</p><div class="row">${no?`<button class="btn ghost" data-a="dlgN">${h(no)}</button>`:''}<button class="btn ${red?'red':'pri'}" data-a="dlgY">${h(ok)}</button></div></section>`;el.classList.add('on');sfx.open();return new Promise(r=>{dlgRes=r})}
 function dlgEnd(v){$('#dlg').classList.remove('on');const r=dlgRes;dlgRes=null;r&&r(v)}
 
-function openEx(id){const d=day(),e=items(d).find(x=>x.id===id);if(!e)return;UI.ex=id;const arr=d.sets[id]||[],last=lastSession(id,e.g),am=aim(e);UI.val=arr.length?(am&&am[arr.length]!=null?am[arr.length]:arr[arr.length-1].r):(am?am[0]:last&&last[0]?last[0].r:e.lo);UI.eff='solid';openSheet('ex');N.keepAwake(true);renderEx()}
+function exInit(d,e){const id=e.id;UI.ex=id;const arr=d.sets[id]||[],last=lastSession(id,e.g),am=aim(e);UI.val=arr.length?(am&&am[arr.length]!=null?am[arr.length]:arr[arr.length-1].r):(am?am[0]:last&&last[0]?last[0].r:e.lo);UI.eff='solid'}
+function openEx(id){const d=day(),e=items(d).find(x=>x.id===id);if(!e)return;exInit(d,e);openSheet('ex');N.keepAwake(true);renderEx()}
 function renderEx(){const d=day(),e=items(d).find(x=>x.id===UI.ex);if(!e)return closeSheet();const arr=d.sets[e.id]||[],left=arr.length<e.sets&&!d.cleared,last=lastSession(e.id,e.g),step=e.unit.startsWith('sec')?5:1,timed=e.unit==='min';
- setSB(`<div class="sh"><span class="sys">${PLAN[d.q].n.toUpperCase()}</span><h2>${e.n}</h2><p class="tg">Target ${tgt(e)}${e.cue?'. '+e.cue:''}</p>${last?`<p class="hint">Last time: ${last.map(s=>s.r).join(', ')} ${ul(e.unit)}</p>`:''}</div>${ovPanel(e,d)}
+ setSB(`${UI.wo?woBar(d,e):''}<div class="sh"><span class="sys">${PLAN[d.q].n.toUpperCase()}</span><h2>${e.n}</h2><p class="tg">Target ${tgt(e)}${e.cue?'. '+e.cue:''}</p>${last?`<p class="hint">Last time: ${last.map(s=>s.r).join(', ')} ${ul(e.unit)}</p>`:''}</div>${ovPanel(e,d)}
  <ol class="sets">${Array.from({length:e.sets},(_,i)=>{const s=arr[i];return`<li class="${s?'on':i===arr.length?'cur':''}"><span>Set ${i+1}</span><b>${s?s.r+' '+ul(e.unit):'—'}</b><small>${s&&s.e&&!timed?EFF[s.e]:''}</small></li>`}).join('')}</ol>
  ${left?`<div class="stp"><button data-a="step" data-d="-${step}" aria-label="Less">−</button><output id="val">${UI.val}<small>${ul(e.unit)}</small></output><button data-a="step" data-d="${step}" aria-label="More">+</button></div>
  ${timed?'':`<div class="seg" style="grid-template-columns:repeat(4,minmax(0,1fr))">${Object.entries(EFF).map(([k,v])=>`<button data-a="eff" data-e="${k}" aria-pressed="${UI.eff===k}">${v}</button>`).join('')}</div><p class="hint">Aim for Solid: about two reps left in the tank.</p>`}
  <button id="logBtn" class="btn pri wide big" data-a="log">${timed?'Log it':'Log set '+(arr.length+1)}</button>`:`<div class="clr">${e.sets>1?'ALL SETS COMPLETE':'COMPLETE'}</div>`}
- ${exHist(e)}<div class="row">${arr.length&&!d.cleared?'<button class="btn ghost" data-a="undo">Undo last set</button>':''}${!e.kind&&e.unit!=='min'?'<button class="btn ghost" data-a="adj">Adjust level</button>':''}<button class="btn ghost" data-a="close">Close</button></div>`)}
+ ${exHist(e)}<div class="row">${arr.length&&!d.cleared?'<button class="btn ghost" data-a="undo">Undo last set</button>':''}${!e.kind&&e.unit!=='min'?'<button class="btn ghost" data-a="adj">Adjust level</button>':''}${UI.wo?'<button class="btn ghost" data-a="woSkip">Skip exercise</button><button class="btn ghost" data-a="woEnd">End workout</button>':'<button class="btn ghost" data-a="close">Close</button>'}</div>`)}
 function logSet(){const d=day(),e=items(d).find(x=>x.id===UI.ex);if(!e||d.cleared)return;const arr=d.sets[e.id]||(d.sets[e.id]=[]);if(arr.length>=e.sets)return;
  const prevBest=bestReps(e.id,e.g);if(e.g){d.vs=d.vs||{};if(!d.vs[e.id])d.vs[e.id]={v:e.o.v,kg:e.o.kg,sh:e.o.sh}}arr.push({r:UI.val,e:e.unit==='min'?null:UI.eff,t:Date.now(),g:e.g});sfx.set();buzz(20);particles($('#logBtn'));gain(10);
  if(e.unit!=='min'&&prevBest>0&&UI.val>prevBest)award(d,'pr_'+e.id,()=>{gain(150);S.gold+=50;stat({STR:1});note(`New record. ${e.n}: ${UI.val} ${ul(e.unit)}. +150 XP`,'gold','RECORD')});
- if(arr.length>=e.sets){award(d,'ex_'+e.id,()=>gain(20));restStop();overload(e,d)}else{const am=aim(e);if(am&&am[arr.length]!=null)UI.val=am[arr.length];if(e.unit!=='min')restStart(UI.eff==='hard'||UI.eff==='fail'?120:90)}
+ if(arr.length>=e.sets){award(d,'ex_'+e.id,()=>gain(20));restStop();overload(e,d);if(UI.wo){const nx=woNext(d,e.id);if(nx){exInit(d,nx);sfx.next();$('#sheet .pn').scrollTop=0;if(e.unit!=='min'&&nx.unit!=='min')restStart(90)}else setTimeout(woFinish,700)}}else{const am=aim(e);if(am&&am[arr.length]!=null)UI.val=am[arr.length];if(e.unit!=='min')restStart(UI.eff==='hard'||UI.eff==='fail'?120:90)}
  checkAch();checkClear(d);save();renderEx();render()}
 function undoSet(){const d=day(),arr=d.sets[UI.ex];if(!arr||!arr.length||d.cleared)return;arr.pop();lose(10);if(d.aw['ex_'+UI.ex]){delete d.aw['ex_'+UI.ex];lose(20)}sfx.tap();save();renderEx();render()}
 function overload(e,d){const st=progState(e);if(!st)return;
@@ -349,7 +370,7 @@ const R={end:0,tot:90,iv:0,last:0};
 function restStart(sec){N.keepAwake(true);R.tot=sec;R.end=Date.now()+sec*1000;R.last=0;$('#rest').classList.add('on');clearInterval(R.iv);R.iv=setInterval(restTick,250);restTick()}
 function restTick(){const left=Math.max(0,(R.end-Date.now())/1000),s=Math.ceil(left);$('#rest .fg').style.strokeDashoffset=String(113.1*(1-left/R.tot));$('#restS').textContent=s;
  if(s<=5&&s>0&&s!==R.last){R.last=s;sfx.tick()}if(left<=0){restStop();sfx.timer();buzz([90,60,90]);note('Rest complete. Next set.','info','REST')}}
-function restStop(){clearInterval(R.iv);$('#rest').classList.remove('on');if(UI.sheet!=='ex')N.keepAwake(false)}
+function restStop(){clearInterval(R.iv);$('#rest').classList.remove('on');if(UI.sheet!=='ex'&&!UI.wo)N.keepAwake(false)}
 
 function openCI(){const d=day();UI.ci=d.ci?{...d.ci}:{sleep:7.5,sore:2,energy:3,pain:false};openSheet('ci');renderCI()}
 function renderCI(){const c=UI.ci,seg=(a,arr,v)=>`<div class="seg" style="grid-template-columns:repeat(${arr.length},minmax(0,1fr))">${arr.map((t,i)=>`<button data-a="${a}" data-v="${i+1}" aria-pressed="${v===i+1}">${t}</button>`).join('')}</div>`;
@@ -397,13 +418,14 @@ function assessGo(){const t=todayK(),ph=UI.ph||{},rec={date:t,photos:Object.valu
 function openSettings(){openSheet('set');setSB(`<div class="sh"><span class="sys">SYSTEM SETTINGS</span><h2>${h(S.name)}</h2></div>
  <label class="lb" for="snm">Player name</label><div class="rwf" style="grid-template-columns:1fr auto;margin-top:0"><input id="snm" maxlength="24" value="${h(S.name)}"><button class="btn" data-a="rename">Save</button></div>
  <span class="lb">Feedback</span><div class="seg" style="grid-template-columns:repeat(2,minmax(0,1fr))"><button data-a="snd" aria-pressed="${S.settings.sound}">Sound ${S.settings.sound?'on':'off'}</button><button data-a="hap" aria-pressed="${S.settings.haptics}">Vibration ${S.settings.haptics?'on':'off'}</button></div>
+ ${S.settings.sound?`<span class="lb">Volume</span><div class="stp"><button data-a="vol" data-d="-10" aria-label="Quieter">−</button><output>${S.settings.vol??80}<small>%</small></output><button data-a="vol" data-d="10" aria-label="Louder">+</button></div>`:''}
  <button class="btn ghost wide" style="margin-top:10px" data-a="testNote">Preview System sounds</button>
  <span class="lb">Notifications</span>${N.isNative?`<div class="row" style="margin-top:0"><button class="btn ${UI.notif==='granted'?'ghost':'pri'}" data-a="notif">${UI.notif==='granted'?'Notifications on':'Turn on notifications'}</button><button class="btn ghost" data-a="notifTest">Test in 5 s</button></div>${UI.notif==='granted'?`<div class="row"><button class="btn ${UI.exact==='granted'?'ghost':'pri'}" data-a="exact">${UI.exact==='granted'?'On-time alerts on':'Turn on on-time alerts'}</button></div>`:''}<p class="hint">5:30 AM quest arrival, 5:55 warm-up, 7 PM protein check, 9 PM penalty warning if unfinished, 9:45 PM lights-out.${UI.notif==='granted'&&UI.exact!=='granted'?' Without on-time alerts, Android may deliver these up to an hour late.':''}</p>`:'<p class="hint">Notifications work in the Android app.</p>'}
  <p class="hint">Progress is saved on this phone. Copy a backup now and then and keep it somewhere safe.</p>
  <label class="lb" for="sio">Backup</label><textarea id="sio" rows="3" placeholder="Paste a backup here to restore it"></textarea>
  <div class="row"><button class="btn ghost" data-a="export">Copy backup</button><button class="btn ghost" data-a="import">Restore</button></div>
  <button class="btn red wide" style="margin-top:18px" data-a="reset">Reset all progress</button>
- <p class="hint">Ascend v0.2 · Android build. Your progress and photos stay on this phone.</p>
+ <p class="hint">Ascend v0.3 · Android build. Your progress and photos stay on this phone.</p>
  <button class="btn ghost wide big" data-a="close">Close</button>`)}
 
 /* ---------- inventory & rewards ---------- */
@@ -488,6 +510,25 @@ function renderAdj(){const e=items(day()).find(x=>x.id===UI.ex);if(!e)return clo
  <button class="btn pri wide big" data-a="adjSave">Save level</button><button class="btn ghost wide" style="margin-top:10px" data-a="adjBack">Back</button>`)}
 function lastTrial(r){const t=(S.trials||[]).filter(x=>x.r===r).pop();if(!t)return'';const nx=RANKS.find(x=>x.r===r);return` Last attempt ${nice(t.date)}: ${nx.req.map(([k,v])=>`${MET[k][0]} ${t.res[k]??0}/${v}`).join(' · ')}.`}
 
+/* ---------- guided workout mode ---------- */
+// Walks through every unfinished exercise in order. The rest timer after an exercise's
+// last set leads into the next one, and the screen stays on until the workout ends.
+const mmss=ms=>{const t=Math.max(0,Math.floor(ms/1000));return Math.floor(t/60)+':'+pad(t%60)};
+function woList(d){return items(d).filter(x=>!x.opt&&x.kind!=='ci')}
+function woNext(d,from){const L=woList(d),i=L.findIndex(x=>x.id===from);return(i<0?L:L.slice(i+1).concat(L.slice(0,i))).find(x=>!isDone(d,x))}
+function woBtn(d){if(d.cleared)return'';const left=woList(d).filter(x=>!isDone(d,x)).length;if(!left)return'';
+ return`<button class="btn pri wide big wogo" data-a="woStart">${UI.wo?'Resume workout':'Start workout'}<small>${left} exercise${left>1?'s':''} left · screen stays on</small></button>`}
+function woBar(d,e){const L=woList(d),i=L.findIndex(x=>x.id===e.id);
+ return`<div class="wob"><span class="sys">WORKOUT MODE</span><span>Exercise ${i+1} of ${L.length}</span><b id="woT">${mmss(Date.now()-UI.wo.t0)}</b><div class="wod">${L.map(x=>`<i class="${isDone(d,x)?'ok':x.id===e.id?'cur':''}"></i>`).join('')}</div></div>`}
+function woStart(){const d=day();if(d.cleared)return;if(!UI.wo){UI.wo={t0:Date.now(),x0:S.total};sfx.start();buzz([30,50,30])}N.keepAwake(true);
+ const nx=woList(d).find(x=>!isDone(d,x));if(!nx)return woFinish();openEx(nx.id)}
+function woFinish(){const w=UI.wo;if(!w)return;const d=day(),U=Object.fromEntries(items(d).map(e=>[e.id,e.unit]));let n=0,r=0;
+ for(const[id,a]of Object.entries(d.sets))for(const s of a)if(s.t>=w.t0){n++;if((U[id]||'').startsWith('reps'))r+=s.r}
+ UI.wo=null;restStop();N.keepAwake(false);if(UI.sheet!=='ex')openSheet('ex');UI.ex=null;
+ setSB(`<div class="sh"><span class="sys">WORKOUT ${d.cleared?'COMPLETE':'ENDED'}</span><h2>${d.cleared?'Daily Quest cleared':'Progress saved'}</h2><p class="tg">${d.cleared?'Every exercise done. Recover well.':'Finish the rest before midnight to clear the quest.'}</p></div>
+ <div class="wos">${tile('Time',mmss(Date.now()-w.t0),'')}${tile('Sets',n,'')}${tile('Reps',r,'')}</div>${tile('XP earned',S.total-w.x0,'XP')}
+ <button class="btn pri wide big" data-a="close">Done</button>`);render()}
+
 /* ---------- progress log ---------- */
 const PM=['pushups','pullups','chinups','plank','hang','hollow','run','weight','waist'];
 const PS=['front','side','back'];
@@ -520,7 +561,9 @@ function renderProg(){const k=UI.pm,pts=mHist(k),[nm,u]=MET[k],nx=RANKS[RANKS.fi
 /* ---------- persistence & notification plan ---------- */
 let schedTm=0;
 function save(auto){if(!auto)S.updated=Date.now();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}N.saveState(S);clearTimeout(schedTm);schedTm=setTimeout(resched,2500)}
-function resched(){if(S&&S.awakened)N.setSchedule(notifPlan())}
+function resched(){if(S&&S.awakened){N.setSchedule(notifPlan());N.widgetUpdate(widgetSum())}}
+function widgetSum(){const d=day(),P=PLAN[d.q],its=items(d).filter(e=>!e.opt);return{v:1,date:todayK(),level:S.level,rank:S.rank,streak:streak(),quest:P.n,sub:P.sub||'',done:its.filter(e=>isDone(d,e)).length,total:its.length,cleared:!!d.cleared,
+ week:WEEK.map(q=>({n:PLAN[q].n,sub:PLAN[q].sub||'',total:PLAN[q].ex.filter(e=>!e.opt).length}))}}
 function notifPlan(){const L=[],now=Date.now();
  for(let w=0;w<7;w++){const q=WEEK[w],P=PLAN[q];
   L.push({id:1001+w,ch:'quest',title:'Daily Quest has arrived',body:q==='rest'?'Rest day. Recovery is the quest.':TRAIN.has(q)?`${P.n}: ${P.sub.toLowerCase()}. Warm up at 5:55, begin at 6:00.`:`${P.n}: ${P.sub.toLowerCase()}.`,on:{weekday:w+1,hour:5,minute:30},tab:'quests'});
@@ -557,7 +600,7 @@ const ACT={
  tree:b=>{UI.tree=b.dataset.t;sfx.tap();render()},node:b=>openNode(b.dataset.t,+b.dataset.i),
  master:b=>{master(b.dataset.t,+b.dataset.i);sfx.clear();buzz([40,60,40]);closeSheet();checkAch();save();render()},
  trial:openTrial,trialGo:trialGo,assess:openAssess,assessGo:assessGo,shot:async b=>{const k=b.dataset.k,rel=await N.takePhoto(`${todayK()}-${k}`);if(!rel||!UI.ph)return;if(UI.ph[k])N.deletePhoto(UI.ph[k]);UI.ph[k]=rel;sfx.set();const el=$('#phs');if(el){el.outerHTML=phsHtml();hydrate()}},
- prog:()=>openProgress(),pm:b=>{UI.pm=b.dataset.k;sfx.tap();renderProg()},cmp:b=>{UI.cmp[+b.dataset.s]=+b.dataset.i;sfx.tap();renderProg()},
+ prog:()=>openProgress(),woStart:()=>woStart(),woSkip:()=>{const d=day(),nx=woNext(d,UI.ex);restStop();if(!nx)return woFinish();exInit(d,nx);sfx.next();$('#sheet .pn').scrollTop=0;renderEx()},woEnd:()=>woFinish(),pm:b=>{UI.pm=b.dataset.k;sfx.tap();renderProg()},cmp:b=>{UI.cmp[+b.dataset.s]=+b.dataset.i;sfx.tap();renderProg()},
  ovGo:b=>{const e=items(day()).find(x=>x.id===UI.ex);if(!e)return;const up=+b.dataset.d>0,op=ovOpts(e,up?1:-1)[+b.dataset.i];if(!op)return;const when=whenApplies(e.id);setOvr(e.id,op.o);if(up){gain(50);stat({PER:1});sfx.level();buzz([30,40,30,40,80])}else sfx.set();note(`${op.t}. ${up?'+50 XP, PER +1. ':''}${when}`,up?'gold':'info',up?'OVERLOAD':'SYSTEM');save();renderEx();render()},
  ovLater:b=>{S.ovr[UI.ex]={...cfg(UI.ex),snz:b.dataset.at};sfx.tap();save();renderEx();render()},
  adj:()=>{const o=cfg(UI.ex);UI.adj={v:o.v,kg:o.kg,sh:o.sh};sfx.tap();renderAdj()},
@@ -574,7 +617,7 @@ const ACT={
  bind:b=>{const e=ECHO.find(x=>x.id===b.dataset.id);if(!e||S.echoes.includes(e.id))return;S.echoes.push(e.id);fxq('job',{k:'ECHO BOUND',n:e.n,d:'A habit has risen. It now earns +5 XP every time you check in.'});save();render()},
  settings:openSettings,
  rename:()=>{S.name=($('#snm').value.trim()||'Hunter').slice(0,24);sfx.set();save();render();openSettings()},
- snd:()=>{S.settings.sound=!S.settings.sound;save();sfx.tap();openSettings()},hap:()=>{S.settings.haptics=!S.settings.haptics;save();buzz(30);openSettings()},
+ snd:()=>{S.settings.sound=!S.settings.sound;save();sfx.tap();openSettings()},vol:b=>{S.settings.vol=clamp((S.settings.vol??80)+Number(b.dataset.d),10,100);A.setVol();sfx.set();save();openSettings()},hap:()=>{S.settings.haptics=!S.settings.haptics;save();buzz(30);openSettings()},
  testNote:()=>{note('Daily Quest has arrived: Upper Body A.','info','SYSTEM');setTimeout(()=>note('Daily Quest incomplete. Penalty in 3 hours.','warn','WARNING'),1400);setTimeout(()=>{sfx.timer();buzz([90,60,90])},2800)},
  export:async()=>{const j=JSON.stringify(S),ta=$('#sio');try{await navigator.clipboard.writeText(j);note('Backup copied. Keep it somewhere safe.')}catch(e){ta.value=j;ta.select();note('Select the text in the box and copy it.')}},
  notif:async()=>{UI.notif=await N.requestNotif();if(UI.notif==='granted'){UI.exact=await N.exactStatus();resched();note('Notifications on.')}else note('Notifications are blocked. Turn them on in Android Settings, Apps, Ascend, Notifications.','warn');openSettings()},
@@ -604,5 +647,6 @@ const bg=$('#bg');if(!RM)for(let i=0;i<14;i++){const m=document.createElement('s
 async function start(){let loc=null;try{loc=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){}const nat=await N.loadState();
  const pick=[nat,loc].filter(x=>x&&typeof x==='object').sort((a,b)=>(b.updated||0)-(a.updated||0))[0];
  S=migrate(pick);UI.today=todayK();N.initBars();rollover();checkAch();render(true);if(!S.awakened)intro();else{greet();askNotif()}N.exactStatus().then(x=>UI.exact=x);setInterval(tick,1000);
- C.initChartTips();N.onBack(back);N.onResume(async()=>{rollover();greet();render();UI.notif=await N.notifStatus();UI.exact=await N.exactStatus();resched()});N.onNotificationTap(x=>{if(!(x.tab&&V[x.tab]&&S.awakened))return;if($('#dlg').classList.contains('on'))dlgEnd(false);if(UI.sheet)closeSheet();go(x.tab)})}
+ C.initChartTips();N.onBack(back);N.onResume(async()=>{rollover();greet();render();UI.notif=await N.notifStatus();UI.exact=await N.exactStatus();resched()});N.onNotificationTap(x=>openTab(x.tab));N.onOpenUrl(u=>openTab((/^ascend:\/\/(\w+)/.exec(u)||[])[1]));setTimeout(()=>{if(S.awakened)N.widgetUpdate(widgetSum())},1200)}
+function openTab(t){if(!(t&&V[t]&&S.awakened))return;if($('#dlg').classList.contains('on'))dlgEnd(false);if(UI.sheet)closeSheet();go(t)}
 start();
