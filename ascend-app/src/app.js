@@ -425,7 +425,7 @@ function openSettings(){openSheet('set');setSB(`<div class="sh"><span class="sys
  <label class="lb" for="sio">Backup</label><textarea id="sio" rows="3" placeholder="Paste a backup here to restore it"></textarea>
  <div class="row"><button class="btn ghost" data-a="export">Copy backup</button><button class="btn ghost" data-a="import">Restore</button></div>
  <button class="btn red wide" style="margin-top:18px" data-a="reset">Reset all progress</button>
- <p class="hint">Ascend v0.3 · Android build. Your progress and photos stay on this phone.</p>
+ <p class="hint">Ascend v0.3.1 · Android build. Your progress and photos stay on this phone.</p>
  <button class="btn ghost wide big" data-a="close">Close</button>`)}
 
 /* ---------- inventory & rewards ---------- */
@@ -646,7 +646,7 @@ $('#fx').addEventListener('click',()=>{if(Date.now()-fxT>600)fxNext()});
 const bg=$('#bg');if(!RM)for(let i=0;i<14;i++){const m=document.createElement('span');m.className='mote';m.style.left=(Math.random()*100).toFixed(1)+'%';m.style.animationDuration=(9+Math.random()*10).toFixed(1)+'s';m.style.animationDelay=(-Math.random()*15).toFixed(1)+'s';bg.append(m)}
 async function start(){let loc=null;try{loc=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){}const nat=await N.loadState();
  const pick=[nat,loc].filter(x=>x&&typeof x==='object').sort((a,b)=>(b.updated||0)-(a.updated||0))[0];
- S=migrate(pick);UI.today=todayK();N.initBars();rollover();checkAch();render(true);if(!S.awakened)intro();else{greet();askNotif()}N.exactStatus().then(x=>UI.exact=x);setInterval(tick,1000);
- C.initChartTips();N.onBack(back);N.onResume(async()=>{rollover();greet();render();UI.notif=await N.notifStatus();UI.exact=await N.exactStatus();resched()});N.onNotificationTap(x=>openTab(x.tab));N.onOpenUrl(u=>openTab((/^ascend:\/\/(\w+)/.exec(u)||[])[1]));setTimeout(()=>{if(S.awakened)N.widgetUpdate(widgetSum())},1200)}
+ S=migrate(pick);UI.today=todayK();A.init();N.initBars();rollover();checkAch();render(true);if(!S.awakened)intro();else{greet();askNotif()}N.exactStatus().then(x=>UI.exact=x);setInterval(tick,1000);
+ C.initChartTips();N.onBack(back);N.onResume(async()=>{A.init();rollover();greet();render();UI.notif=await N.notifStatus();UI.exact=await N.exactStatus();resched()});N.onNotificationTap(x=>openTab(x.tab));N.onOpenUrl(u=>openTab((/^ascend:\/\/(\w+)/.exec(u)||[])[1]));setTimeout(()=>{if(S.awakened)N.widgetUpdate(widgetSum())},1200)}
 function openTab(t){if(!(t&&V[t]&&S.awakened))return;if($('#dlg').classList.contains('on'))dlgEnd(false);if(UI.sheet)closeSheet();go(t)}
 start();
