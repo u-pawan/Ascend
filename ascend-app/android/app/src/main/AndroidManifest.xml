@@ -51,5 +51,5 @@
 
     <!-- Permissions -->
 
-    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- No INTERNET permission: Ascend never uses the network, so nothing can leave the phone over it. -->
 </manifest>

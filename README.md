@@ -77,8 +77,8 @@ There is no Play Store listing. Download the APK from **[Releases](https://githu
 
 ### Option A: download on the phone (easiest)
 
-1. On the phone, open the [latest release](https://github.com/u-pawan/Ascend/releases/latest) in your browser. The repo is private, so sign in to GitHub first.
-2. Download **Ascend-v0.3.1-debug.apk** (about 11 MB) and open it.
+1. On the phone, open the [latest release](https://github.com/u-pawan/Ascend/releases/latest) in your browser.
+2. Under **Assets**, download the `.apk` file (about 11 MB) and open it.
 3. When Android asks, allow your browser to **install unknown apps**, then tap **Install**.
 
 Installing a newer version over an older one keeps your progress.
@@ -91,7 +91,7 @@ Installing a newer version over an older one keeps your progress.
 4. Install:
 
    ```bash
-   adb install -r Ascend-v0.3.1-debug.apk
+   adb install -r Ascend-v0.3.2-debug.apk
    ```
 
    Use the APK from Releases, or the one you built at `ascend-app/android/app/build/outputs/apk/debug/app-debug.apk`.
@@ -148,12 +148,19 @@ Installing a newer version over an older one keeps your progress.
 | Alarms & reminders | So reminders arrive on time instead of up to an hour late. Optional. |
 | Vibration, keep screen on, run at startup | Haptics, screen on during workouts, and restoring reminders after a reboot. |
 
-Re-Assessment photos are taken with your phone's own camera app, so Ascend doesn't ask for camera access. The Internet permission comes with Capacitor by default; the app makes no network requests.
+Re-Assessment photos are taken with your phone's own camera app, so Ascend doesn't ask for camera access. Ascend has **no Internet permission**, so nothing can leave your phone over the network.
 
 - All progress is saved in **one file in the app's private storage**. There is no account and no server.
 - **Progress photos stay inside the app.** They are not saved to your gallery and are **excluded from Android backups**.
 - Android's Auto Backup can copy your progress (not photos) to your Google account, so it survives a new phone.
 - **Settings → Reset** deletes everything, photos included.
+
+### Security
+
+- **Restoring a backup is checked.** Only plain numbers, dates and the app's own IDs are accepted; text is limited to your name, reward names and food-log entries, with markup stripped. Anything else in the backup is dropped.
+- **A Content Security Policy** stops the app's screen from running any script that isn't part of the app, or contacting any server.
+- **Only restore backups you made yourself.** A backup is your whole save file.
+- This is a **debug build**. Anyone with your unlocked phone and a computer it trusts for USB debugging could read the app's data. Turn **USB debugging** off when you aren't installing builds.
 
 ---
 

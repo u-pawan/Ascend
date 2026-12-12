@@ -246,8 +246,11 @@ export async function takePhoto(name) {
   return rel;
 }
 
+// Only files this app saved in its own photos folder (or in-memory browser photos) are ever opened or deleted.
+const safePhoto = (rel) => typeof rel === 'string' && (rel.startsWith('mem:') || /^photos\/[\w.-]+$/.test(rel));
+
 export async function photoSrc(rel) {
-  if (!rel) return null;
+  if (!safePhoto(rel)) return null;
   if (rel.startsWith('mem:')) return mem.get(rel) || null;
   if (!isNative) return null;
   if (srcCache.has(rel)) return srcCache.get(rel);
@@ -262,7 +265,7 @@ export async function photoSrc(rel) {
 }
 
 export async function deletePhoto(rel) {
-  if (!rel) return;
+  if (!safePhoto(rel)) return;
   srcCache.delete(rel);
   if (rel.startsWith('mem:')) { const u = mem.get(rel); if (u) URL.revokeObjectURL(u); mem.delete(rel); return; }
   if (!isNative) return;

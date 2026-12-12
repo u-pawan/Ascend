@@ -148,6 +148,31 @@ function fresh(){const t=todayK();return{v:1,eid:Math.random().toString(36).slic
  settings:{sound:true,haptics:true},ovr:{},trials:[],base:null,days:{},updated:0}}
 function migrate(s){const f=fresh();const o=Object.assign(f,s||{});o.stats=Object.assign(fresh().stats,s?.stats);o.metrics=Object.assign(fresh().metrics,s?.metrics);o.settings=Object.assign(fresh().settings,s?.settings);o.days=s?.days||{};o.ovr=s?.ovr||{};o.trials=s?.trials||[];if(!o.base&&o.awakened&&!o.assess.length&&!o.trials.length)o.base={date:o.started,...Object.fromEntries(AF.map(k=>[k,o.metrics[k]]))};
  for(const k in o.days){const d=o.days[k];d.sets=d.sets||{};d.hab=Object.assign({protein:0,water:0,walk:0,log:[]},d.hab);d.aw=d.aw||{}}return o}
+/* Restored backups are untrusted (they can be pasted from anywhere). Keep only plain values:
+   numbers, true/false, and short ID-like strings; free text only in the four places a player types it;
+   ranks, titles, jobs, quests and photo paths only if the app knows them. Nothing here can become markup. */
+const TOK=/^[\w.:\/-]{0,80}$/,DAYK=/^\d{4}-\d{2}-\d{2}$/,PHOTO=/^photos\/[\w.-]{1,80}\.jpg$/,BAD=new Set(['__proto__','constructor','prototype']);
+const txt=(v,n)=>typeof v==='string'?v.replace(/[<>]/g,'').trim().slice(0,n):'';
+function scrub(v,dp=0){if(typeof v==='number')return Number.isFinite(v)?v:undefined;if(typeof v==='boolean'||v===null)return v;if(typeof v==='string')return TOK.test(v)?v:undefined;if(dp>6||typeof v!=='object')return undefined;
+ if(Array.isArray(v))return v.map(x=>scrub(x,dp+1)).filter(x=>x!==undefined);const o={};for(const k of Object.keys(v)){if(BAD.has(k)||!TOK.test(k))continue;const x=scrub(v[k],dp+1);if(x!==undefined)o[k]=x}return o}
+function cleanBackup(raw){const arr=x=>Array.isArray(x)?x.filter(y=>y&&typeof y==='object'):[],num=x=>typeof x==='number'&&Number.isFinite(x);
+ const logs={};if(raw.days&&typeof raw.days==='object')for(const k of Object.keys(raw.days)){const L=raw.days[k]&&raw.days[k].hab&&raw.days[k].hab.log;if(DAYK.test(k)&&Array.isArray(L))logs[k]=L.filter(Array.isArray).map(([n,g])=>[txt(n,40),num(g)?g:0]).filter(x=>x[0])}
+ const c=scrub(raw)||{},f=fresh();
+ c.name=txt(raw.name,24)||'Hunter';
+ c.rewards=Array.isArray(raw.rewards)?arr(raw.rewards).map(r=>({id:typeof r.id==='string'&&TOK.test(r.id)?r.id:'r'+Math.random().toString(36).slice(2,8),n:txt(r.n,60),p:num(r.p)?Math.round(r.p):0})).filter(r=>r.n&&r.p>0):f.rewards;
+ c.redeemed=arr(raw.redeemed).map(r=>({n:txt(r.n,60),d:DAYK.test(r.d)?r.d:todayK()})).filter(r=>r.n);
+ for(const k in f)if(typeof f[k]==='number'&&!num(c[k]))delete c[k];
+ for(const g of['stats','metrics'])if(c[g]&&typeof c[g]==='object'&&!Array.isArray(c[g])){for(const k in c[g])if(!num(c[g][k]))delete c[g][k]}else delete c[g];
+ for(const k of['started','lastEval'])if(!DAYK.test(c[k]))delete c[k];
+ for(const k of['seen','lastAssessXP'])if(c[k]!=null&&!DAYK.test(c[k]))c[k]=null;
+ if(!RANKS.some(r=>r.r===c.rank))c.rank='E';if(!['None','Awakened','Ascendant'].includes(c.job))c.job='None';
+ if(!(c.title in TT))c.title=null;c.titles=(c.titles||[]).filter(t=>t in TT);c.hidden=(c.hidden||[]).filter(i=>HID.some(q=>q.id===i));
+ c.trials=arr(c.trials).filter(t=>RANKS.some(r=>r.r===t.r)&&DAYK.test(t.date));
+ c.assess=arr(c.assess).filter(a=>DAYK.test(a.date));for(const a of c.assess)if(a.photos){if(typeof a.photos!=='object'||Array.isArray(a.photos))delete a.photos;else for(const k in a.photos)if(!PHOTO.test(a.photos[k]))delete a.photos[k]}
+ const days={};if(c.days&&typeof c.days==='object')for(const k in c.days){const d=c.days[k];if(!DAYK.test(k)||!d||typeof d!=='object'||Array.isArray(d)||!(typeof d.q==='string'&&d.q in PLAN))continue;if(d.hab&&typeof d.hab==='object')d.hab.log=logs[k]||[];else delete d.hab;days[k]=d}c.days=days;
+ for(const k of['stats','metrics','settings','skills','pro','weekly','ovr','base','penalty'])if(c[k]!=null&&(typeof c[k]!=='object'||Array.isArray(c[k])))delete c[k];
+ for(const k of['titles','hidden','echoes'])if(!Array.isArray(c[k]))delete c[k];
+ return c}
 function day(k=todayK()){return S.days[k]||(S.days[k]={q:WEEK[parse(k).getDay()],sets:{},hab:{protein:0,water:0,walk:0,log:[]},aw:{},cleared:false})}
 function items(d){return PLAN[d.q].ex.map(e=>{const x=adapt(e,(d.vs&&d.vs[e.id])||cfg(e.id));return{...x,sets:d.reduced&&x.sets>1?x.sets-1:x.sets}})}
 function isDone(d,e){return e.kind==='ci'?!!d.ci:(d.sets[e.id]||[]).length>=e.sets}
@@ -260,7 +285,7 @@ const word=s=>[...s].map((c,i)=>`<span style="animation-delay:${(.15+i*.05).toFi
 const FX={
  level:n=>`<div class="flash"></div><div class="rays"></div><div class="ring"></div><div class="ring r2"></div><div class="fxin"><span class="sys">SYSTEM</span><h2>${word('LEVEL UP')}</h2><div class="lvn">Lv <b>${n}</b></div><p>+3 ability points to spend on the Status screen</p><p class="tap">Tap to continue</p></div>`,
  clear:d=>`<div class="ring"></div><div class="fxin"><span class="sys">DAILY QUEST · ${h(d.q).toUpperCase()}</span><div class="stamp">QUEST CLEAR</div><ul class="rw">${[`+${fmt(d.xp)} XP`,`+${d.g} gold`,...Object.entries(d.st).map(([k,v])=>`${k} +${v}`),'Random box ×1'].map((t,i)=>`<li style="animation-delay:${(.55+i*.16).toFixed(2)}s">${t}</li>`).join('')}</ul><p class="tap">Tap to continue</p></div>`,
- rank:d=>`<div class="flash red"></div><div class="rays"></div><div class="ring"></div><div class="ring r2"></div><div class="fxin"><span class="sys">RANK TRIAL PASSED</span><div class="rkbig">${d.r}</div><h3>${d.r}-Rank</h3><p>The ${h(d.arc)} arc is complete. +1,000 XP, +1,000 gold.</p><p class="tap">Tap to continue</p></div>`,
+ rank:d=>`<div class="flash red"></div><div class="rays"></div><div class="ring"></div><div class="ring r2"></div><div class="fxin"><span class="sys">RANK TRIAL PASSED</span><div class="rkbig">${h(d.r)}</div><h3>${h(d.r)}-Rank</h3><p>The ${h(d.arc)} arc is complete. +1,000 XP, +1,000 gold.</p><p class="tap">Tap to continue</p></div>`,
  job:d=>`<div class="flash"></div><div class="rays"></div><div class="ring"></div><div class="fxin"><span class="sys">${h(d.k)}</span><h2 class="sm">${h(d.n)}</h2><p>${h(d.d)}</p><p class="tap">Tap to continue</p></div>`,
  box:d=>`<div class="fxin ${d.rar}"><div class="burst"></div><svg class="cube" viewBox="0 0 120 120" aria-hidden="true"><path d="M16 38v44l44 22V60z" fill="#0b2546" stroke="#46d9ff" stroke-width="2"/><path d="M104 38v44l-44 22V60z" fill="#071a33" stroke="#46d9ff" stroke-width="2"/><path d="M60 60v44" stroke="#a8efff" stroke-width="2"/><g class="lid"><path d="M60 14l46 23-46 23-46-23z" fill="#123a66" stroke="#a8efff" stroke-width="2"/><path d="M37 25.5l46 23M83 25.5l-46 23" stroke="#46d9ff" stroke-opacity=".5"/></g></svg><div class="loot"><span class="sys">${d.rar.toUpperCase()}</span><h3>${h(d.t)}</h3></div><p class="tap">Tap to continue</p></div>`};
 function fxNext(){clearTimeout(fxTm);const el=$('#fx');const it=FXQ.shift();if(!it){fxOn=false;el.className='';el.innerHTML='';render();return}
@@ -274,7 +299,7 @@ function radar(){const K=['STR','AGI','VIT','INT','PER'],vals=K.map(k=>S.stats[k
 function vStatus(){const d=day(),c=cond(d),x=counts(),pct=S.xp/need(S.level)*100;const K=['STR','AGI','VIT','INT','PER'];
  return`<section class="win"><header class="wt"><b>STATUS</b><span>Day ${dayNo()} · Job: ${h(S.job==='None'?'none yet':S.job)}</span></header>
  <div class="who"><div class="lv"><svg viewBox="0 0 96 106" aria-hidden="true"><path d="M48 3l43 24.5v51L48 103 5 78.5v-51z" fill="rgba(70,217,255,.08)" stroke="#46d9ff" stroke-width="1.5"/><path d="M48 11l36 20.5v43L48 95 12 74.5v-43z" fill="none" stroke="rgba(70,217,255,.3)"/></svg><div><small>LEVEL</small><strong>${S.level}</strong></div></div>
- <div class="id"><h1>${h(S.name)}</h1><div class="tags"><span class="rk">${S.rank}-Rank</span><button class="tt" data-a="titles">${S.title?h(TT[S.title].n):'Choose a title'}</button></div></div></div>
+ <div class="id"><h1>${h(S.name)}</h1><div class="tags"><span class="rk">${h(S.rank)}-Rank</span><button class="tt" data-a="titles">${S.title?h(TT[S.title].n):'Choose a title'}</button></div></div></div>
  <div class="bar"><i style="width:${pct.toFixed(1)}%"></i></div><div class="xpn"><span>${fmt(S.xp)} / ${fmt(need(S.level))} XP</span><span>${fmt(need(S.level)-S.xp)} to Lv ${S.level+1}</span></div>
  ${c?`<div class="cond">${[['HP',c.hp,'hp',c.hp],['MP',c.mp,'mp',c.mp],['Fatigue',c.fat,'fat',c.fat+'%']].map(([n,v,cl,lab])=>`<div class="cb"><span>${n}</span><div class="bar ${cl}"><i style="width:${v}%"></i></div><b>${lab}</b></div>`).join('')}</div>${c.fat>=50?'<p class="hint">Fatigue is high. The System will offer a Reduced Quest.</p>':''}`:`<button class="btn pri wide big pulse" data-a="ci">Morning check-in</button><p class="hint">Sleep, soreness and energy set today's HP, MP and Fatigue.</p>`}
  </section>
@@ -313,7 +338,7 @@ function vSkills(){const t=UI.tree,T=TREES[t];const lock='<svg viewBox="0 0 24 2
 
 function vGates(){const ri=RANKS.findIndex(r=>r.r===S.rank),nx=RANKS[ri+1],lastA=S.assess[S.assess.length-1],open=nx&&S.level>=nx.lv;
  const arc=i=>i===0?(S.job!=='None'?'done':'cur'):ri>=i?'done':ri===i-1?'cur':'';
- return`<section class="win"><header class="wt"><b>HUNTER RANK</b><span>Level is consistency. Rank is proof.</span></header><div class="rkhero"><div class="rkL">${S.rank}</div><div><h2>${S.rank}-Rank</h2><p>${nx?`Next: ${nx.r}-Rank Trial, the ${nx.arc} gate`:'The highest rank'}</p></div></div><div class="ladder">${RANKS.map((r,i)=>`<span class="${i<ri?'past':i===ri?'cur':''}">${r.r}</span>`).join('')}</div></section>
+ return`<section class="win"><header class="wt"><b>HUNTER RANK</b><span>Level is consistency. Rank is proof.</span></header><div class="rkhero"><div class="rkL">${h(S.rank)}</div><div><h2>${h(S.rank)}-Rank</h2><p>${nx?`Next: ${nx.r}-Rank Trial, the ${nx.arc} gate`:'The highest rank'}</p></div></div><div class="ladder">${RANKS.map((r,i)=>`<span class="${i<ri?'past':i===ri?'cur':''}">${r.r}</span>`).join('')}</div></section>
  ${nx?`<section class="win ${open?'red':''}"><header class="wt"><b>${nx.r}-RANK TRIAL</b><span>${open?'The gate is open':'Opens at Lv '+nx.lv+' · you are Lv '+S.level}</span></header>${nx.req.map(([k,v])=>prog(MET[k][0],S.metrics[k]||0,v,' '+MET[k][1])).join('')}<button class="btn ${open?'red':''} wide big" data-a="trial" ${open?'':'disabled'}>Enter the gate</button><p class="hint">Clean form only. Stop at technical failure.${lastTrial(nx.r)}</p></section>`:''}
  <section class="win"><header class="wt"><b>STORY ARCS</b><span>Advance by milestones, not dates</span></header><ol class="arcs">${ARCS.map((a,i)=>`<li class="${arc(i)}"><b>${a.n}</b><small>${a.m} · ${a.b}</small></li>`).join('')}</ol></section>
  <section class="win"><header class="wt"><b>RE-ASSESSMENT</b><span>${lastA?'Next due '+nice(addD(lastA.date,28)):'Your baseline is due now'}</span></header><p class="lead">Every 4 weeks: max push-ups and pull-ups, plank, run, weight, waist, and three photos in the same light.</p><div class="row"><button class="btn pri" data-a="assess">Begin Re-Assessment</button><button class="btn ghost" data-a="prog">Charts and photos</button></div>
@@ -425,7 +450,7 @@ function openSettings(){openSheet('set');setSB(`<div class="sh"><span class="sys
  <label class="lb" for="sio">Backup</label><textarea id="sio" rows="3" placeholder="Paste a backup here to restore it"></textarea>
  <div class="row"><button class="btn ghost" data-a="export">Copy backup</button><button class="btn ghost" data-a="import">Restore</button></div>
  <button class="btn red wide" style="margin-top:18px" data-a="reset">Reset all progress</button>
- <p class="hint">Ascend v0.3.1 · Android build. Your progress and photos stay on this phone.</p>
+ <p class="hint">Ascend v0.3.2 · Android build. Your progress and photos stay on this phone.</p>
  <button class="btn ghost wide big" data-a="close">Close</button>`)}
 
 /* ---------- inventory & rewards ---------- */
@@ -623,8 +648,8 @@ const ACT={
  notif:async()=>{UI.notif=await N.requestNotif();if(UI.notif==='granted'){UI.exact=await N.exactStatus();resched();note('Notifications on.')}else note('Notifications are blocked. Turn them on in Android Settings, Apps, Ascend, Notifications.','warn');openSettings()},
  exact:async()=>{UI.exact=await N.requestExact();resched();note(UI.exact==='granted'?'On-time alerts on. The 5:30 quest will arrive at 5:30.':'On-time alerts are off. Reminders may arrive late.',UI.exact==='granted'?'info':'warn');openSettings()},
  notifTest:async()=>{const ok=await N.testNotification();UI.notif=await N.notifStatus();note(ok?'Test sent. Lock your phone: it arrives in 5 seconds, then the warning sound.':'Notifications are not allowed yet.',ok?'info':'warn');openSettings()},
- import:async()=>{let o;try{o=JSON.parse($('#sio').value)}catch(e){return note('That backup could not be read.','warn')}if(!o||typeof o.level!=='number'||!o.stats)return note('That is not an Ascend backup.','warn');
-  const y=await ask({t:'Restore backup',b:`Replace your current progress with ${o.name||'this backup'}, level ${o.level}?`,ok:'Restore',no:'Cancel',red:true});if(!y)return;S=migrate(o);S.lastEval=S.lastEval||todayK();closeSheet();save();render(true);note('Backup restored.')},
+ import:async()=>{let o;try{o=JSON.parse($('#sio').value)}catch(e){return note('That backup could not be read.','warn')}if(!o||typeof o!=='object'||typeof o.level!=='number'||!o.stats)return note('That is not an Ascend backup.','warn');o=cleanBackup(o);
+  const y=await ask({t:'Restore backup',b:`Replace your current progress with ${o.name}, level ${o.level}?`,ok:'Restore',no:'Cancel',red:true});if(!y)return;S=migrate(o);S.lastEval=S.lastEval||todayK();closeSheet();save();render(true);note('Backup restored.')},
  reset:async()=>{const y=await ask({t:'Reset all progress',b:'This erases your level, stats, logs and rewards. It cannot be undone unless you copied a backup.',ok:'Erase everything',no:'Keep my progress',red:true});if(!y)return;const keep=S.settings;N.deleteAllPhotos();S=fresh();S.settings=keep;closeSheet();save();render(true);intro()},
  close:closeSheet,dlgY:()=>dlgEnd(true),dlgN:()=>dlgEnd(false),
  ino:()=>{const w=$('#intro .win');w.classList.remove('shake');void w.offsetWidth;w.classList.add('shake');sfx.warn();buzz([60,40,60]);const ty=$('#ity');$$('.no',ty).forEach(p=>p.remove());const p=document.createElement('p');p.className='no';p.textContent='The System does not accept refusals.';ty.append(p)},
