@@ -78,7 +78,7 @@ There is no Play Store listing. Download the APK from **[Releases](https://githu
 ### Option A: download on the phone (easiest)
 
 1. On the phone, open the [latest release](https://github.com/u-pawan/Ascend/releases/latest) in your browser. The repo is private, so sign in to GitHub first.
-2. Download **Ascend-v0.3-debug.apk** (about 12 MB) and open it.
+2. Download **Ascend-v0.3.1-debug.apk** (about 11 MB) and open it.
 3. When Android asks, allow your browser to **install unknown apps**, then tap **Install**.
 
 Installing a newer version over an older one keeps your progress.
@@ -91,7 +91,7 @@ Installing a newer version over an older one keeps your progress.
 4. Install:
 
    ```bash
-   adb install -r Ascend-v0.3-debug.apk
+   adb install -r Ascend-v0.3.1-debug.apk
    ```
 
    Use the APK from Releases, or the one you built at `ascend-app/android/app/build/outputs/apk/debug/app-debug.apk`.
