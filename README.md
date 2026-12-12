@@ -73,9 +73,17 @@ Android first. Works fully offline. Your data never leaves your phone.
 
 ## Install on your phone
 
-There is no Play Store listing yet. You build the APK once (see [Build from source](#build-from-source)) and install it directly.
+There is no Play Store listing. Download the APK from **[Releases](https://github.com/u-pawan/Ascend/releases/latest)**, or build it yourself (see [Build from source](#build-from-source)).
 
-### Option A: over USB with `adb` (recommended)
+### Option A: download on the phone (easiest)
+
+1. On the phone, open the [latest release](https://github.com/u-pawan/Ascend/releases/latest) in your browser. The repo is private, so sign in to GitHub first.
+2. Download **Ascend-v0.3-debug.apk** (about 12 MB) and open it.
+3. When Android asks, allow your browser to **install unknown apps**, then tap **Install**.
+
+Installing a newer version over an older one keeps your progress.
+
+### Option B: over USB with `adb`
 
 1. On the phone, turn on **Developer options**: *Settings → About phone →* tap **Build number** 7 times.
 2. Turn on **USB debugging**: *Settings → System → Developer options → USB debugging*.
@@ -83,14 +91,16 @@ There is no Play Store listing yet. You build the APK once (see [Build from sour
 4. Install:
 
    ```bash
-   adb install -r ascend-app/android/app/build/outputs/apk/debug/app-debug.apk
+   adb install -r Ascend-v0.3-debug.apk
    ```
+
+   Use the APK from Releases, or the one you built at `ascend-app/android/app/build/outputs/apk/debug/app-debug.apk`.
 
    `-r` installs over an older version and **keeps your progress**.
 
-### Option B: copy the APK to the phone
+### Option C: copy the APK to the phone
 
-1. Copy `app-debug.apk` to the phone (USB, Google Drive, or email to yourself).
+1. Copy the APK to the phone (USB, Google Drive, or email to yourself).
 2. Open it from the Files app.
 3. When Android asks, allow your Files app to **install unknown apps**, then tap **Install**.
 
