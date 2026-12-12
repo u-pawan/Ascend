@@ -1,0 +1,12 @@
+# Built apps: rebuild with `npm run apk` in ascend-app/
+*.apk
+*.aab
+
+# Dependencies and build output
+node_modules/
+dist/
+
+# Local editor and machine settings
+.claude/
+.DS_Store
+*.log

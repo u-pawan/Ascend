@@ -1,0 +1,10 @@
+{
+  "appId": "dev.ascend.leveling",
+  "appName": "Ascend",
+  "webDir": "dist",
+  "backgroundColor": "#04070f",
+  "plugins": {
+    "SystemBars": { "style": "DARK", "insetsHandling": "native", "initialViewportFitValueHint": "cover" },
+    "LocalNotifications": { "smallIcon": "ic_stat_ascend", "iconColor": "#46D9FF" }
+  }
+}
